@@ -1,8 +1,8 @@
 :root {
-    --bg-color: #0d0221;
+    --bg-color: #06040c;
     --neon-pink: #ff00ff;
     --neon-blue: #00ffff;
-    --glass-background: rgba(13, 2, 33, 0.7);
+    --glass-background: rgba(10, 6, 24, 0.74);
 }
 
 * {
@@ -11,55 +11,112 @@
     box-sizing: border-box;
 }
 
+html,
 body {
+    width: 100%;
+    height: 100%;
     background-color: var(--bg-color);
     color: white;
     font-family: 'Outfit', sans-serif;
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    height: 100vh;
     overflow: hidden;
 }
 
 #game-container {
-    position: relative;
-    border-radius: 12px;
-    box-shadow: 0 0 50px rgba(0, 255, 255, 0.2);
+    width: 100vw;
+    height: 100vh;
+    display: flex;
+    justify-content: center;
+    align-items: center;
     overflow: hidden;
 }
 
+#game-container canvas {
+    display: block;
+    box-shadow: 0 0 40px rgba(0, 255, 255, 0.16);
+}
+
 #ui-overlay {
-    position: absolute;
-    top: 20px;
-    left: 20px;
-    z-index: 10;
+    position: fixed;
+    top: 14px;
+    left: 14px;
+    z-index: 20;
     pointer-events: none;
+    max-width: min(320px, calc(100vw - 28px));
+}
+
+.top-bar {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-bottom: 8px;
 }
 
 h1 {
     font-weight: 700;
-    letter-spacing: 5px;
-    font-size: 2.5rem;
+    letter-spacing: 4px;
+    font-size: clamp(1.3rem, 2.2vw, 2rem);
     background: linear-gradient(90deg, var(--neon-blue), var(--neon-pink));
     -webkit-background-clip: text;
     background-clip: text;
     -webkit-text-fill-color: transparent;
-    text-shadow: 0 0 10px rgba(0, 255, 255, 0.5);
-    margin-bottom: 5px;
+    text-shadow: 0 0 10px rgba(0, 255, 255, 0.4);
+    line-height: 1;
+}
+
+.scene-switcher {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    pointer-events: auto;
+}
+
+.scene-btn {
+    background: var(--glass-background);
+    backdrop-filter: blur(8px);
+    color: #d8f8ff;
+    border: 1px solid rgba(0, 255, 255, 0.35);
+    border-radius: 999px;
+    padding: 6px 12px;
+    font-family: inherit;
+    font-size: 0.78rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s ease;
+}
+
+.scene-btn:hover {
+    border-color: var(--neon-blue);
+    box-shadow: 0 0 12px rgba(0, 255, 255, 0.3);
+}
+
+.scene-btn.active {
+    background: linear-gradient(90deg, rgba(0, 255, 255, 0.25), rgba(255, 0, 255, 0.25));
+    border-color: var(--neon-blue);
+    color: #ffffff;
+    box-shadow: 0 0 14px rgba(0, 255, 255, 0.35);
+}
+
+.scene-btn.subtle {
+    border-color: rgba(255, 255, 255, 0.22);
+    color: rgba(255, 255, 255, 0.8);
+}
+
+#controls-panel.collapsed {
+    display: none;
 }
 
 .controls-hint {
     background: var(--glass-background);
     backdrop-filter: blur(10px);
-    padding: 10px 20px;
-    border-radius: 20px;
-    font-size: 0.9rem;
+    padding: 9px 14px;
+    border-radius: 14px;
+    font-size: 0.82rem;
     font-weight: 300;
-    border: 1px solid rgba(0, 255, 255, 0.3);
+    border: 1px solid rgba(0, 255, 255, 0.28);
     color: var(--neon-blue);
-    margin-bottom: 10px;
+    margin-bottom: 8px;
     display: block;
+    line-height: 1.4;
 }
 
 .controls-hint strong {
@@ -68,18 +125,18 @@ h1 {
 }
 
 .controls-hint.secondary {
-    font-size: 0.8rem;
-    opacity: 0.9;
-    animation: pulse 4s infinite ease-in-out;
+    font-size: 0.76rem;
+    opacity: 0.92;
 }
 
-@keyframes pulse {
-    0%, 100% {
-        opacity: 0.8;
-        transform: scale(1);
+@media (max-width: 900px) {
+    #ui-overlay {
+        top: 8px;
+        left: 8px;
     }
-    50% {
-        opacity: 1;
-        transform: scale(1.02);
+
+    .controls-hint {
+        padding: 7px 10px;
+        font-size: 0.74rem;
     }
 }
