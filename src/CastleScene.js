@@ -129,8 +129,13 @@ export default class CastleScene extends BasePlayerScene {
         this.streamRoomsAround(START_CELL.col, START_CELL.row);
         this.setupPlayer(spawnX, spawnY, this.platforms);
 
-        // Smooth camera following player through the castle
-        this.cameras.main.startFollow(this.playerBody, true, 0.14, 0.14);
+        // Smooth SotN-style room-clamped camera (keeps floors at bottom & avoids black void)
+        this.roomCamBounds = {
+            minX: START_CELL.col * ROOM_WIDTH,
+            maxX: START_CELL.col * ROOM_WIDTH,
+            minY: START_CELL.row * ROOM_HEIGHT,
+            maxY: START_CELL.row * ROOM_HEIGHT
+        };
 
         // Toggle Full Map with M key
         this.keyM = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.M);
@@ -425,6 +430,62 @@ export default class CastleScene extends BasePlayerScene {
         this.visitedCells.add(`${col},${row}`);
     }
 
+    computeRoomCameraBounds(col, row) {
+        let leftCol = col;
+        while (leftCol > 0 && (this.getCellMask(leftCol, row) & 8) !== 0 && this.getCellMask(leftCol - 1, row)) {
+            leftCol--;
+        }
+
+        let rightCol = col;
+        while (rightCol < CASTLE_COLS - 1 && (this.getCellMask(rightCol, row) & 2) !== 0 && this.getCellMask(rightCol + 1, row)) {
+            rightCol++;
+        }
+
+        let topRow = row;
+        while (
+            topRow > 0 &&
+            ((this.getCellMask(col, topRow) & (1 | 16)) !== 0) &&
+            this.getCellMask(col, topRow - 1)
+        ) {
+            topRow--;
+        }
+
+        let bottomRow = row;
+        while (
+            bottomRow < CASTLE_ROWS - 1 &&
+            ((this.getCellMask(col, bottomRow) & (4 | 32)) !== 0) &&
+            this.getCellMask(col, bottomRow + 1)
+        ) {
+            bottomRow++;
+        }
+
+        return {
+            minX: leftCol * ROOM_WIDTH,
+            maxX: rightCol * ROOM_WIDTH,
+            minY: topRow * ROOM_HEIGHT,
+            maxY: bottomRow * ROOM_HEIGHT
+        };
+    }
+
+    updateCastleCamera(instant = false) {
+        const cam = this.cameras.main;
+        const pBody = this.playerBody.body;
+        const b = this.roomCamBounds;
+
+        const desiredX = pBody.center.x - this.scale.width / 2;
+        const desiredY = pBody.center.y - this.scale.height * 0.65;
+
+        const targetX = Phaser.Math.Clamp(desiredX, b.minX, b.maxX);
+        const targetY = Phaser.Math.Clamp(desiredY, b.minY, b.maxY);
+
+        if (instant) {
+            cam.setScroll(targetX, targetY);
+        } else {
+            cam.scrollX = Phaser.Math.Linear(cam.scrollX, targetX, 0.14);
+            cam.scrollY = Phaser.Math.Linear(cam.scrollY, targetY, 0.14);
+        }
+    }
+
     updateRoomTracking(force = false) {
         const pBody = this.playerBody.body;
         const col = Phaser.Math.Clamp(Math.floor(pBody.center.x / ROOM_WIDTH), 0, CASTLE_COLS - 1);
@@ -433,6 +494,7 @@ export default class CastleScene extends BasePlayerScene {
         if (force || col !== this.currentCell.col || row !== this.currentCell.row) {
             this.currentCell.col = col;
             this.currentCell.row = row;
+            this.roomCamBounds = this.computeRoomCameraBounds(col, row);
             this.markCellVisited(col, row);
             this.streamRoomsAround(col, row);
 
@@ -443,6 +505,7 @@ export default class CastleScene extends BasePlayerScene {
             );
             this.drawMinimap();
             if (this.showFullMap) this.drawFullMapOverlay();
+            if (force) this.updateCastleCamera(true);
         }
     }
 
@@ -634,5 +697,6 @@ export default class CastleScene extends BasePlayerScene {
     update() {
         this.updatePlayer();
         this.updateRoomTracking(false);
+        this.updateCastleCamera(false);
     }
 }
