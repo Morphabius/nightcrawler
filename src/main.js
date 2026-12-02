@@ -9,6 +9,9 @@ const config = {
     parent: 'game-container',
     backgroundColor: '#06040c',
     pixelArt: true,
+    input: {
+        gamepad: true
+    },
     scale: {
         mode: Phaser.Scale.FIT,
         autoCenter: Phaser.Scale.CENTER_BOTH,

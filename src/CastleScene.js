@@ -137,12 +137,13 @@ export default class CastleScene extends BasePlayerScene {
             maxY: START_CELL.row * ROOM_HEIGHT
         };
 
-        // Toggle Full Map with M key
-        this.keyM = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.M);
-        this.keyM.on('down', () => {
+        // Toggle Full Map with M key or Gamepad Y/Select
+        this.onToggleMap = () => {
             this.showFullMap = !this.showFullMap;
             this.drawFullMapOverlay();
-        });
+        };
+        this.keyM = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.M);
+        this.keyM.on('down', () => this.onToggleMap());
 
         // HUD & Minimap (2x HiDPI canvas textures for crisp room numbers)
         this.hudText = this.add.text(this.scale.width / 2, 14, '', {
@@ -325,12 +326,12 @@ export default class CastleScene extends BasePlayerScene {
             // Subtle inner dark seam right next to highlight for extra contrast
             contourGfx.lineStyle(1, 0x0b1619, 0.9);
             contourGfx.lineBetween(x0 + t + 2, y0, x0 + t + 2, y0 + ROOM_HEIGHT);
-            // Cap top/bottom ends of wall only where the wall terminates into an open corridor
-            if ((openN || hatchN) && (this.getCellMask(col, row - 1) & 8) !== 0) {
+            // Cap top/bottom ends of wall only where no corner cap continues it
+            if ((openN || hatchN) && (this.getCellMask(col, row - 1) & 8) !== 0 && this.getCellMask(col - 1, row)) {
                 contourGfx.lineStyle(2, 0xa2ece2, 0.95);
                 contourGfx.lineBetween(x0, y0 + 1, x0 + t, y0 + 1);
             }
-            if ((openS || hatchS) && (this.getCellMask(col, row + 1) & 8) !== 0) {
+            if ((openS || hatchS) && (this.getCellMask(col, row + 1) & 8) !== 0 && this.getCellMask(col - 1, row)) {
                 contourGfx.lineStyle(2, 0xa2ece2, 0.95);
                 contourGfx.lineBetween(x0, y0 + ROOM_HEIGHT - 1, x0 + t, y0 + ROOM_HEIGHT - 1);
             }
@@ -351,12 +352,12 @@ export default class CastleScene extends BasePlayerScene {
             // Subtle inner dark seam right next to highlight for extra contrast
             contourGfx.lineStyle(1, 0x0b1619, 0.9);
             contourGfx.lineBetween(wallInnerX - 2, y0, wallInnerX - 2, y0 + ROOM_HEIGHT);
-            // Cap top/bottom ends of wall only where the wall terminates into an open corridor
-            if ((openN || hatchN) && (this.getCellMask(col, row - 1) & 2) !== 0) {
+            // Cap top/bottom ends of wall only where no corner cap continues it
+            if ((openN || hatchN) && (this.getCellMask(col, row - 1) & 2) !== 0 && this.getCellMask(col + 1, row)) {
                 contourGfx.lineStyle(2, 0xa2ece2, 0.95);
                 contourGfx.lineBetween(wallInnerX, y0 + 1, x0 + ROOM_WIDTH, y0 + 1);
             }
-            if ((openS || hatchS) && (this.getCellMask(col, row + 1) & 2) !== 0) {
+            if ((openS || hatchS) && (this.getCellMask(col, row + 1) & 2) !== 0 && this.getCellMask(col + 1, row)) {
                 contourGfx.lineStyle(2, 0xa2ece2, 0.95);
                 contourGfx.lineBetween(wallInnerX, y0 + ROOM_HEIGHT - 1, x0 + ROOM_WIDTH, y0 + ROOM_HEIGHT - 1);
             }
@@ -378,14 +379,14 @@ export default class CastleScene extends BasePlayerScene {
             contourGfx.lineBetween(x0 + ROOM_WIDTH - t, y0 + t, x0 + ROOM_WIDTH, y0 + t);
         }
         if (hasS && openW && !this.getCellMask(col - 1, row + 1)) {
-            this.addStoneSolid(roomItems, x0 + t / 2, y0 + ROOM_HEIGHT - t / 2, t, t, 'stoneBlock');
+            this.addStoneSolid(roomItems, x0 + t / 2, y0 + ROOM_HEIGHT - t / 2, t, t, 'stoneFloor');
             contourGfx.lineStyle(2, 0xf2dc8a, 0.95);
             contourGfx.lineBetween(x0, y0 + ROOM_HEIGHT - t, x0 + t, y0 + ROOM_HEIGHT - t);
             contourGfx.lineStyle(2, 0xa2ece2, 0.95);
             contourGfx.lineBetween(x0 + t, y0 + ROOM_HEIGHT - t, x0 + t, y0 + ROOM_HEIGHT);
         }
         if (hasS && openE && !this.getCellMask(col + 1, row + 1)) {
-            this.addStoneSolid(roomItems, x0 + ROOM_WIDTH - t / 2, y0 + ROOM_HEIGHT - t / 2, t, t, 'stoneBlock');
+            this.addStoneSolid(roomItems, x0 + ROOM_WIDTH - t / 2, y0 + ROOM_HEIGHT - t / 2, t, t, 'stoneFloor');
             contourGfx.lineStyle(2, 0xf2dc8a, 0.95);
             contourGfx.lineBetween(x0 + ROOM_WIDTH - t, y0 + ROOM_HEIGHT - t, x0 + ROOM_WIDTH, y0 + ROOM_HEIGHT - t);
             contourGfx.lineStyle(2, 0xa2ece2, 0.95);
@@ -687,6 +688,18 @@ export default class CastleScene extends BasePlayerScene {
             if (isValidPos(tx, ty)) {
                 bestX = tx;
                 bestY = ty;
+            } else if (dx !== 0 && dy !== 0) {
+                // Allow sliding along the unblocked axis if one axis hits a wall/ceiling
+                let moved = false;
+                if (isValidPos(tx, bestY)) {
+                    bestX = tx;
+                    moved = true;
+                }
+                if (isValidPos(bestX, ty)) {
+                    bestY = ty;
+                    moved = true;
+                }
+                if (!moved) break;
             } else {
                 break;
             }

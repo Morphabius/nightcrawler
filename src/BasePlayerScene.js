@@ -9,19 +9,30 @@ export default class BasePlayerScene extends Phaser.Scene {
     resetPlayerState() {
         this.isAttacking = false;
         this.isTeleporting = false;
+        this.tpInputX = 0;
+        this.tpInputY = 0;
         this.canDoubleJump = true;
         this.teleportDist = 200;
         this.isKickDown = false;
         this.diagKickDir = 0;
         this.diagKickSpeed = 550;
+        this.isRunning = false;
+        this.runDir = 0;
+        this.runKickDir = 0;
+        this.lastLeftTapTime = 0;
+        this.lastRightTapTime = 0;
+        this.prevDirLeft = false;
+        this.prevDirRight = false;
         this.lastAirAttackTime = 0;
         this.intendedFlipX = false;
         this.attackId = 0;
         this.playerMaxHp = 100;
         this.playerHp = 100;
         this.isHurt = false;
+        this.isLedgeClimbing = false;
         this.playerInvulnUntil = 0;
         this.bounceUntil = 0;
+        this.padPrev = { jump: false, attack: false, bamf: false, map: false };
     }
 
     preloadPlayerAssets() {
@@ -73,6 +84,13 @@ export default class BasePlayerScene extends Phaser.Scene {
         loadSet('roofstay', 'RoofStay', 6, 'RoofStay');
         loadSet('crawling', 'crawling', 6, 'climbing');
         loadSet('damage', 'damage', 3, 'damage');
+        loadImg('subir2', 'assets/subir/subir2.png');
+        loadImg('subir3', 'assets/subir/subir3.png');
+        loadImg('runKick1', 'assets/RunKick/Run_Kick1.png');
+        loadImg('runKick2', 'assets/RunKick/Run_Kick2.png');
+        loadImg('runKick3', 'assets/RunKick/Run_Kick3.png');
+        loadImg('runKick4', 'assets/RunKick/Run_Kick4.png');
+        loadImg('runKick6Raw', 'assets/RunKick/Run_Kick6.png');
     }
 
     createSafeAnim(key, framesKey, count, rate = 12, repeat = -1) {
@@ -96,6 +114,7 @@ export default class BasePlayerScene extends Phaser.Scene {
 
         this.createSafeAnim('idle', 'idle', 8);
         this.createSafeAnim('walk', 'walk', 6);
+        this.createSafeAnim('run', 'walk', 6, 20, -1);
         this.createSafeAnim('punch', 'punch', 3, 15, 0);
         this.createSafeAnim('flykick', 'flykick', 2, 10, 0);
         this.createSafeAnim('punchUP', 'punchUP', 6, 15, 0);
@@ -112,6 +131,63 @@ export default class BasePlayerScene extends Phaser.Scene {
         this.createSafeAnim('roofstay', 'roofstay', 6, 10);
         this.createSafeAnim('crawling', 'crawling', 6, 12);
         this.createSafeAnim('damage', 'damage', 3, 10, 0);
+
+        // Pre-rotate Run_Kick6.png by -45° onto a tightly cropped transparent canvas
+        this.createRotatedTexture('runKick6Raw', 'runKick6', -45);
+        if (!this.anims.exists('runKick')) {
+            this.anims.create({
+                key: 'runKick',
+                frames: [
+                    { key: 'runKick1' },
+                    { key: 'runKick2' },
+                    { key: 'runKick3' },
+                    { key: 'runKick4' },
+                    { key: 'runKick6' },
+                    { key: 'runKick6' },
+                    { key: 'runKick6' },
+                    { key: 'runKick6' }
+                ],
+                frameRate: 14,
+                repeat: 0
+            });
+        }
+    }
+
+    createRotatedTexture(srcKey, destKey, angleDeg) {
+        if (this.textures.exists(destKey) || !this.textures.exists(srcKey)) return;
+        const srcImg = this.textures.get(srcKey).getSourceImage();
+        const size = Math.ceil(Math.hypot(srcImg.width, srcImg.height)) + 4;
+
+        const tmp = document.createElement('canvas');
+        tmp.width = size;
+        tmp.height = size;
+        const tCtx = tmp.getContext('2d', { willReadFrequently: true });
+        tCtx.imageSmoothingEnabled = false;
+        tCtx.translate(size / 2, size / 2);
+        tCtx.rotate(Phaser.Math.DegToRad(angleDeg));
+        tCtx.drawImage(srcImg, -srcImg.width / 2, -srcImg.height / 2);
+
+        const data = tCtx.getImageData(0, 0, size, size).data;
+        let minX = size, minY = size, maxX = -1, maxY = -1;
+        for (let y = 0; y < size; y++) {
+            for (let x = 0; x < size; x++) {
+                if (data[(y * size + x) * 4 + 3] > 10) {
+                    if (x < minX) minX = x;
+                    if (x > maxX) maxX = x;
+                    if (y < minY) minY = y;
+                    if (y > maxY) maxY = y;
+                }
+            }
+        }
+        if (maxX < minX || maxY < minY) return;
+
+        const w = maxX - minX + 1;
+        const h = maxY - minY + 1;
+        const canvasTex = this.textures.createCanvas(destKey, w, h);
+        const ctx = canvasTex.getContext();
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(tmp, minX, minY, w, h, 0, 0, w, h);
+        canvasTex.refresh();
     }
 
     setupPlayer(spawnX, spawnY, platforms) {
@@ -139,15 +215,13 @@ export default class BasePlayerScene extends Phaser.Scene {
 
         // === INPUT ===
         this.cursors = this.input.keyboard.createCursorKeys();
-        this.keyA = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.A);
         this.keyS = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.S);
         this.keyD = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.D);
         this.keySpace = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.SPACE);
 
         this.keyD.on('down', () => this.handleJump());
         this.keyS.on('down', () => this.handleAttack());
-        this.keyA.on('down', () => this.handleTeleport());
-        this.keySpace.on('down', () => this.handleAttack());
+        this.keySpace.on('down', () => this.handleTeleport());
     }
 
     isOnGround() {
@@ -169,14 +243,161 @@ export default class BasePlayerScene extends Phaser.Scene {
         this.playerVisual.setFlipX(flip);
     }
 
+    getActiveGamepad() {
+        if (!this.input || !this.input.gamepad) return null;
+        return this.input.gamepad.pad1 || this.input.gamepad.getPad(0) || null;
+    }
+
+    getDirInput() {
+        let left = this.cursors.left.isDown;
+        let right = this.cursors.right.isDown;
+        let up = this.cursors.up.isDown;
+        let down = this.cursors.down.isDown;
+
+        const pad = this.getActiveGamepad();
+        if (pad && pad.connected) {
+            const ax = pad.axes.length > 0 ? pad.axes[0].getValue() : 0;
+            const ay = pad.axes.length > 1 ? pad.axes[1].getValue() : 0;
+            if (pad.left || ax < -0.35) left = true;
+            if (pad.right || ax > 0.35) right = true;
+            if (pad.up || ay < -0.35) up = true;
+            if (pad.down || ay > 0.35) down = true;
+        }
+
+        return { left, right, up, down };
+    }
+
+    pollGamepadActions() {
+        const pad = this.getActiveGamepad();
+        if (!pad || !pad.connected) {
+            this.padPrev = { jump: false, attack: false, bamf: false, map: false };
+            return;
+        }
+
+        const isPressed = (idx) => !!(pad.buttons[idx] && pad.buttons[idx].pressed);
+        const cur = {
+            jump: isPressed(0),                  // A (Xbox) / X (PS)
+            attack: isPressed(2),                // X (Xbox) / Quadrado (PS)
+            bamf: isPressed(1) || isPressed(5),  // B / Bola ou RB / R1
+            map: isPressed(3) || isPressed(8)    // Y / Triângulo ou Select / Share
+        };
+
+        const prev = this.padPrev || { jump: false, attack: false, bamf: false, map: false };
+
+        if (cur.jump && !prev.jump) this.handleJump();
+        if (cur.attack && !prev.attack) this.handleAttack();
+        if (cur.bamf && !prev.bamf) this.handleTeleport();
+        if (cur.map && !prev.map && typeof this.onToggleMap === 'function') this.onToggleMap();
+
+        this.padPrev = cur;
+    }
+
+    findSolidAt(x, y) {
+        if (!this.platforms) return null;
+        const children = this.platforms.getChildren();
+        for (let i = 0; i < children.length; i++) {
+            const b = children[i].body;
+            if (!b) continue;
+            if (x >= b.left && x <= b.right && y >= b.top && y <= b.bottom) {
+                return b;
+            }
+        }
+        return null;
+    }
+
+    startLedgeClimb(wallSide, wallSolid) {
+        if (this.isLedgeClimbing) return;
+        const pBody = this.playerBody.body;
+
+        this.playerVisual.off('animationcomplete');
+        this.isLedgeClimbing = true;
+        this.isAttacking = false;
+        this.isKickDown = false;
+        this.diagKickDir = 0;
+        this.isRunning = false;
+        this.runDir = 0;
+        this.runKickDir = 0;
+        this.lastAirAttackTime = 0;
+        this.bounceUntil = 0;
+        this.canDoubleJump = true;
+
+        pBody.setSize(42, 72);
+        pBody.setOffset(0, 0);
+        pBody.setAllowGravity(false);
+        this.playerBody.setVelocity(0, 0);
+
+        this.intendedFlipX = wallSide < 0;
+        this.setFlip(wallSide < 0);
+        this.setTex('subir2');
+
+        const offX = pBody.offset.x - this.playerBody.displayOriginX;
+        const offY = pBody.offset.y - this.playerBody.displayOriginY;
+        const targetBodyCenterX = wallSide < 0 ? wallSolid.right - 22 : wallSolid.left + 22;
+        const targetX = targetBodyCenterX - (offX + pBody.halfWidth);
+        const targetY = wallSolid.top - (offY + pBody.height);
+
+        const startX = this.playerBody.x;
+        const startY = this.playerBody.y;
+
+        this.tweens.addCounter({
+            from: 0,
+            to: 1,
+            duration: 160,
+            ease: 'Quad.easeOut',
+            onUpdate: (tween) => {
+                if (!this.playerBody || !this.playerBody.body) return;
+                const t = tween.getValue();
+                if (t < 0.5) {
+                    const p = t / 0.5;
+                    this.playerBody.x = Phaser.Math.Linear(startX, startX + wallSide * 8, p);
+                    this.playerBody.y = Phaser.Math.Linear(startY, targetY, p);
+                    this.setTex('subir2');
+                } else {
+                    const p = (t - 0.5) / 0.5;
+                    this.playerBody.x = Phaser.Math.Linear(startX + wallSide * 8, targetX, p);
+                    this.playerBody.y = targetY;
+                    this.setTex('subir3');
+                }
+                this.playerBody.body.updateFromGameObject();
+            },
+            onComplete: () => {
+                if (!this.playerBody || !this.playerBody.body) return;
+                this.playerBody.x = targetX;
+                this.playerBody.y = targetY;
+                this.playerBody.body.updateFromGameObject();
+                this.playerBody.body.setAllowGravity(true);
+                this.isLedgeClimbing = false;
+            }
+        });
+    }
+
     updatePlayer() {
+        this.pollGamepadActions();
+
         if (this.time.now < this.playerInvulnUntil) {
             this.playerVisual.setAlpha(Math.floor(this.time.now / 70) % 2 === 0 ? 0.4 : 1);
         } else {
             this.playerVisual.setAlpha(1);
         }
 
-        if (this.isTeleporting) return;
+        const dir = this.getDirInput();
+
+        if (this.isTeleporting) {
+            // Keep capturing directional input during the 150ms BAMF windup (prevents 3-key ghosting drops)
+            if (dir.left) this.tpInputX = -1;
+            else if (dir.right) this.tpInputX = 1;
+            if (dir.up) this.tpInputY = -1;
+            else if (dir.down) this.tpInputY = 1;
+            return;
+        }
+
+        if (this.isLedgeClimbing) {
+            const pBody = this.playerBody.body;
+            this.playerVisual.setOrigin(0.5, 1);
+            this.playerVisual.x = pBody.x + pBody.halfWidth;
+            this.playerVisual.y = pBody.y + pBody.height;
+            return;
+        }
 
         if (this.isHurt) {
             const pBody = this.playerBody.body;
@@ -188,9 +409,40 @@ export default class BasePlayerScene extends Phaser.Scene {
 
         this.playerVisual.setAngle(0);
 
-        const isL = this.cursors.left.isDown;
-        const isR = this.cursors.right.isDown;
-        const isD = this.cursors.down.isDown;
+        const isL = dir.left;
+        const isR = dir.right;
+        const isU = dir.up;
+        const isD = dir.down;
+
+        // Double-tap forward detection for running (keyboard + gamepad)
+        const justPressedL = isL && !this.prevDirLeft;
+        const justPressedR = isR && !this.prevDirRight;
+        this.prevDirLeft = isL;
+        this.prevDirRight = isR;
+
+        if (justPressedL) {
+            if (this.time.now - this.lastLeftTapTime <= 300) {
+                this.isRunning = true;
+                this.runDir = -1;
+            }
+            this.lastLeftTapTime = this.time.now;
+        }
+        if (justPressedR) {
+            if (this.time.now - this.lastRightTapTime <= 300) {
+                this.isRunning = true;
+                this.runDir = 1;
+            }
+            this.lastRightTapTime = this.time.now;
+        }
+
+        // Keep running as long as the run direction stays held (and opposite/down aren't pressed)
+        if (this.isRunning) {
+            const holdingRunDir = (this.runDir < 0 && isL && !isR) || (this.runDir > 0 && isR && !isL);
+            if (!holdingRunDir || (this.isOnGround() && isD)) {
+                this.isRunning = false;
+                this.runDir = 0;
+            }
+        }
 
         if (isL) this.intendedFlipX = true;
         else if (isR) this.intendedFlipX = false;
@@ -210,21 +462,45 @@ export default class BasePlayerScene extends Phaser.Scene {
             (this.playerVisual.anims && this.playerVisual.anims.currentAnim && this.playerVisual.anims.currentAnim.key === 'wallPunch');
 
         if ((onWall && !this.isAttacking) || isWallPunching) {
-            const isPushing = (pBody.blocked.left && this.cursors.left.isDown) ||
-                              (pBody.blocked.right && this.cursors.right.isDown);
+            const isPushing = (pBody.blocked.left && isL) ||
+                (pBody.blocked.right && isR);
 
             if (isPushing || isWallPunching) {
                 isGrabbing = true;
+                const wallSide = pBody.blocked.left ? -1 : 1;
                 pBody.setAllowGravity(false);
                 this.playerBody.setVelocityY(0);
                 this.setFlip(pBody.blocked.left);
-                this.playerBody.setVelocityX(pBody.blocked.left ? -20 : 20);
+                this.playerBody.setVelocityX(wallSide * 20);
 
                 if (!isWallPunching) {
-                    if (this.cursors.up.isDown) {
+                    if (isU) {
+                        // Check if climbing over a corner ledge onto a horizontal floor (probe highest wall block first)
+                        const probeX = wallSide < 0 ? pBody.left - 8 : pBody.right + 8;
+                        const wallSolid =
+                            this.findSolidAt(probeX, pBody.top + 8) ||
+                            this.findSolidAt(probeX, pBody.top + 22) ||
+                            this.findSolidAt(probeX, pBody.center.y);
+                        if (wallSolid && pBody.top <= wallSolid.top + 16) {
+                            const clearAboveLedge =
+                                !this.findSolidAt(probeX, wallSolid.top - 12) &&
+                                !this.findSolidAt(probeX, wallSolid.top - 48) &&
+                                !this.findSolidAt(probeX + wallSide * 24, wallSolid.top - 36);
+                            if (clearAboveLedge) {
+                                this.startLedgeClimb(wallSide, wallSolid);
+                                return;
+                            }
+                        }
+
+                        // Avoid snagging on vertical wall seams when there is no real ceiling above center
+                        if (pBody.blocked.up && !this.findSolidAt(pBody.center.x, pBody.top - 6)) {
+                            this.playerBody.x -= wallSide * 1.5;
+                            pBody.updateFromGameObject();
+                        }
+
                         this.playerBody.setVelocityY(-160);
                         this.playAnim('climbing');
-                    } else if (this.cursors.down.isDown) {
+                    } else if (isD) {
                         this.playerBody.setVelocityY(160);
                         this.playAnim('climbDown');
                     } else {
@@ -235,18 +511,23 @@ export default class BasePlayerScene extends Phaser.Scene {
             }
         }
 
-        // 2. ROOF LOGIC
-        if (pBody.blocked.up && !this.isAttacking) {
-            if (this.cursors.up.isDown) {
+        // 2. ROOF LOGIC (only when a REAL solid ceiling exists directly above the player's body)
+        const hasRealCeiling = pBody.blocked.up && (
+            this.findSolidAt(pBody.center.x, pBody.top - 6) !== null ||
+            (this.findSolidAt(pBody.left + 8, pBody.top - 6) !== null &&
+                this.findSolidAt(pBody.right - 8, pBody.top - 6) !== null)
+        );
+        if (hasRealCeiling && !this.isAttacking) {
+            if (isU) {
                 isRoofGrabbing = true;
                 pBody.setAllowGravity(false);
                 this.playerBody.setVelocityY(-50);
 
-                if (this.cursors.left.isDown) {
+                if (isL) {
                     this.playerBody.setVelocityX(-160);
                     this.setFlip(true);
                     this.playAnim('roofwalk');
-                } else if (this.cursors.right.isDown) {
+                } else if (isR) {
                     this.playerBody.setVelocityX(160);
                     this.setFlip(false);
                     this.playAnim('roofwalk');
@@ -268,9 +549,9 @@ export default class BasePlayerScene extends Phaser.Scene {
                 this.isAttacking = false;
                 this.playerBody.setVelocityX(0);
                 this.setFlip(this.intendedFlipX);
-                if (isLateral) this.playAnim('walk');
+                if (isLateral) this.playAnim(this.isRunning ? 'run' : 'walk');
                 else this.playAnim('idle');
-            } else if (this.isAttacking) {
+            } else if (this.isAttacking && this.runKickDir === 0) {
                 this.playerBody.setVelocityX(0);
             }
         } else if (
@@ -282,9 +563,18 @@ export default class BasePlayerScene extends Phaser.Scene {
             this.startDiagKick(isL ? -1 : 1);
         }
 
-        if (this.diagKickDir !== 0) {
+        if (this.runKickDir !== 0) {
+            const hitWall = (this.runKickDir < 0 && pBody.blocked.left) ||
+                (this.runKickDir > 0 && pBody.blocked.right);
+            if (hitWall) {
+                this.playerBody.setVelocityX(0);
+            } else {
+                this.playerBody.setVelocityX(this.runKickDir * 520);
+            }
+            this.setFlip(this.runKickDir < 0);
+        } else if (this.diagKickDir !== 0) {
             const hitWall = (this.diagKickDir < 0 && pBody.blocked.left) ||
-                            (this.diagKickDir > 0 && pBody.blocked.right);
+                (this.diagKickDir > 0 && pBody.blocked.right);
             if (hitWall) {
                 this.diagKickDir = 0;
                 this.isAttacking = false;
@@ -318,17 +608,25 @@ export default class BasePlayerScene extends Phaser.Scene {
                 this.playerBody.body.setSize(42, 36);
                 this.playerBody.body.setOffset(0, 36);
             } else if (isLeft) {
-                this.playerBody.setVelocityX(-280);
+                const moveSpeed = (this.isRunning && this.runDir < 0) ? 460 : 280;
+                this.playerBody.setVelocityX(-moveSpeed);
                 this.setFlip(true);
-                if (onGround) this.playAnim('walk');
+                this.playerBody.body.setSize(42, 72);
+                this.playerBody.body.setOffset(0, 0);
+                if (onGround) this.playAnim(this.isRunning && this.runDir < 0 ? 'run' : 'walk');
             } else if (isRight) {
-                this.playerBody.setVelocityX(280);
+                const moveSpeed = (this.isRunning && this.runDir > 0) ? 460 : 280;
+                this.playerBody.setVelocityX(moveSpeed);
                 this.setFlip(false);
-                if (onGround) this.playAnim('walk');
+                this.playerBody.body.setSize(42, 72);
+                this.playerBody.body.setOffset(0, 0);
+                if (onGround) this.playAnim(this.isRunning && this.runDir > 0 ? 'run' : 'walk');
             } else {
                 this.playerBody.setVelocityX(0);
                 if (onGround) {
-                    if (this.cursors.up.isDown) {
+                    if (isU) {
+                        this.playerBody.body.setSize(42, 72);
+                        this.playerBody.body.setOffset(0, 0);
                         this.playAnim('waiting');
                     } else if (isDown) {
                         this.playAnim('lowered');
@@ -360,7 +658,7 @@ export default class BasePlayerScene extends Phaser.Scene {
         const cAnim = (this.playerVisual.anims && this.playerVisual.anims.currentAnim) ? this.playerVisual.anims.currentAnim.key : null;
         const cTex = this.playerVisual.texture.key;
 
-        if (cAnim === 'loweredPunch' || cAnim === 'punch' || cAnim === 'idle' ||
+        if (cAnim === 'loweredPunch' || cAnim === 'punch' || cAnim === 'runKick' ||
             cTex === 'diagKickL' || cTex === 'diagKickR' || cTex === 'kickDown' || cTex === 'downKickBounce') {
             tOriginX = 0.5;
         }
@@ -377,25 +675,30 @@ export default class BasePlayerScene extends Phaser.Scene {
             }
         }
 
+        // Compute exact top/bottom from playerBody.y + current offset so resizing hitbox never flashes 1 frame off
+        const visualTopY = this.playerBody.y + (pBody.offset.y - this.playerBody.displayOriginY);
+        const visualBottomY = visualTopY + pBody.height;
+
         if (isRoofGrabbing) {
-            this.playerVisual.y = pBody.y;
+            this.playerVisual.y = visualTopY;
             this.playerVisual.setOrigin(tOriginX, 0);
         } else {
-            this.playerVisual.y = pBody.y + pBody.height;
+            this.playerVisual.y = visualBottomY;
             this.playerVisual.setOrigin(tOriginX, 1);
         }
     }
 
     handleJump() {
-        if (this.isHurt || this.playerHp <= 0) return;
+        if (this.isTeleporting || this.isHurt || this.isLedgeClimbing || this.playerHp <= 0) return;
         this.bounceUntil = 0;
         const onGround = this.isOnGround();
         const pBody = this.playerBody.body;
         const facingLeft = this.playerVisual.flipX;
         const onWall = (pBody.blocked.left || pBody.blocked.right) && !onGround;
 
-        const isMovingBack = (facingLeft && this.cursors.right.isDown) ||
-            (!facingLeft && this.cursors.left.isDown);
+        const dir = this.getDirInput();
+        const isMovingBack = (facingLeft && dir.right) ||
+            (!facingLeft && dir.left);
 
         if ((onGround || onWall) && isMovingBack) {
             this.playerBody.setVelocityY(-550);
@@ -433,21 +736,41 @@ export default class BasePlayerScene extends Phaser.Scene {
         this.playerBody.setVelocity(dir * this.diagKickSpeed, this.diagKickSpeed);
     }
 
+    startRunKick() {
+        this.playerVisual.off('animationcomplete');
+        this.attackId++;
+        this.bounceUntil = 0;
+        this.isKickDown = false;
+        this.diagKickDir = 0;
+        this.isAttacking = true;
+        this.runKickDir = this.runDir || (this.intendedFlipX ? -1 : 1);
+        this.setFlip(this.runKickDir < 0);
+        this.playerBody.body.setSize(42, 72);
+        this.playerBody.body.setOffset(0, 0);
+        this.playerBody.setVelocityX(this.runKickDir * 520);
+        this.playAnim('runKick', false);
+        this.playerVisual.once('animationcomplete', () => {
+            this.runKickDir = 0;
+            this.isAttacking = false;
+        });
+    }
+
     handleAttack() {
-        if (this.isHurt || this.playerHp <= 0) return;
+        if (this.isTeleporting || this.isHurt || this.isLedgeClimbing || this.playerHp <= 0) return;
         const currentAnim = this.playerVisual.anims && this.playerVisual.anims.currentAnim
             ? this.playerVisual.anims.currentAnim.key
             : null;
         const isJumpAnim = this.isAttacking && this.playerVisual.anims && this.playerVisual.anims.isPlaying &&
             (currentAnim === 'doubleJump' || currentAnim === 'jumpBack');
-        if ((this.isAttacking && !isJumpAnim) || this.isKickDown || this.diagKickDir !== 0) return;
+        if ((this.isAttacking && !isJumpAnim) || this.isKickDown || this.diagKickDir !== 0 || this.runKickDir !== 0) return;
 
         const physicallyOnGround = this.playerBody.body.blocked.down || this.playerBody.body.touching.down;
 
-        const isLeft = this.cursors.left.isDown;
-        const isRight = this.cursors.right.isDown;
-        const isDown = this.cursors.down.isDown;
-        const isUp = this.cursors.up.isDown;
+        const dir = this.getDirInput();
+        const isLeft = dir.left;
+        const isRight = dir.right;
+        const isDown = dir.down;
+        const isUp = dir.up;
         const onWall = (this.playerBody.body.blocked.left || this.playerBody.body.blocked.right) && !physicallyOnGround;
 
         if (!physicallyOnGround) {
@@ -475,9 +798,15 @@ export default class BasePlayerScene extends Phaser.Scene {
             this.setFlip(isLeft);
             this.playAttack('flykick');
         } else {
-            if (isUp) this.playAttack('punchUP');
-            else if (isDown) this.playAttack('loweredPunch');
-            else this.playAttack('punch');
+            if (this.isRunning && !isUp && !isDown) {
+                this.startRunKick();
+            } else if (isUp) {
+                this.playAttack('punchUP');
+            } else if (isDown) {
+                this.playAttack('loweredPunch');
+            } else {
+                this.playAttack('punch');
+            }
         }
     }
 
@@ -508,9 +837,12 @@ export default class BasePlayerScene extends Phaser.Scene {
     }
 
     handleTeleport() {
-        if (this.isTeleporting || this.isHurt || this.playerHp <= 0) return;
+        if (this.isTeleporting || this.isHurt || this.isLedgeClimbing || this.playerHp <= 0) return;
         this.playerVisual.off('animationcomplete');
         this.diagKickDir = 0;
+        this.runKickDir = 0;
+        this.isRunning = false;
+        this.runDir = 0;
         this.isKickDown = false;
         this.lastAirAttackTime = 0;
         this.bounceUntil = 0;
@@ -520,33 +852,39 @@ export default class BasePlayerScene extends Phaser.Scene {
         this.playerBody.body.setAllowGravity(false);
         this.playerBody.setVelocity(0, 0);
 
-        let dx = 0, dy = 0;
-        const isL = this.cursors.left.isDown;
-        const isR = this.cursors.right.isDown;
-        const isU = this.cursors.up.isDown;
-        const isD = this.cursors.down.isDown;
-
-        if (isL) dx = -this.teleportDist;
-        else if (isR) dx = this.teleportDist;
-        if (isU) dy = -this.teleportDist;
-        else if (isD) dy = this.teleportDist;
-        if (dx === 0 && dy === 0) dx = this.playerVisual.flipX ? -this.teleportDist : this.teleportDist;
+        const dir = this.getDirInput();
+        this.tpInputX = dir.left ? -1 : (dir.right ? 1 : 0);
+        this.tpInputY = dir.up ? -1 : (dir.down ? 1 : 0);
 
         this.playAnim('tp', false);
 
         this.time.delayedCall(150, () => {
             if (!this.playerBody || !this.playerBody.body) return;
+            let dx = this.tpInputX * this.teleportDist;
+            let dy = this.tpInputY * this.teleportDist;
+            if (dx === 0 && dy === 0) {
+                dx = this.playerVisual.flipX ? -this.teleportDist : this.teleportDist;
+            }
             const target = this.resolveTeleportTarget(this.playerBody.x, this.playerBody.y, dx, dy);
             this.playerBody.x = target.x;
             this.playerBody.y = target.y;
             this.playerBody.body.updateFromGameObject();
         });
 
-        this.playerVisual.once('animationcomplete', () => {
+        const finishTeleport = () => {
+            if (!this.isTeleporting) return;
+            if (this.tpFailsafeTimer) {
+                this.tpFailsafeTimer.remove(false);
+                this.tpFailsafeTimer = null;
+            }
             if (this.playerBody && this.playerBody.body) {
                 this.playerBody.body.setAllowGravity(true);
             }
             this.isTeleporting = false;
-        });
+        };
+
+        this.playerVisual.once('animationcomplete', finishTeleport);
+        if (this.tpFailsafeTimer) this.tpFailsafeTimer.remove(false);
+        this.tpFailsafeTimer = this.time.delayedCall(450, finishTeleport);
     }
 }

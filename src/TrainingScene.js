@@ -297,6 +297,17 @@ export default class TrainingScene extends BasePlayerScene {
             };
         }
 
+        if (cAnim === 'runKick') {
+            if (!this.playerVisual.texture || this.playerVisual.texture.key !== 'runKick6') return null;
+            const reach = 68;
+            const x = facingLeft ? pBody.left - reach : pBody.right - 10;
+            return {
+                type: cAnim,
+                damage: 50,
+                rect: new Phaser.Geom.Rectangle(x, pBody.top - 4, reach + 10, pBody.height + 8)
+            };
+        }
+
         if (cAnim === 'punch' || cAnim === 'loweredPunch' || cAnim === 'flykick' || cAnim === 'wallPunch') {
             const reach = 54;
             const x = facingLeft ? pBody.left - reach : pBody.right - 10;
@@ -378,6 +389,9 @@ export default class TrainingScene extends BasePlayerScene {
 
         this.playerVisual.off('animationcomplete');
         this.diagKickDir = 0;
+        this.runKickDir = 0;
+        this.isRunning = false;
+        this.runDir = 0;
         this.isKickDown = false;
         this.isAttacking = false;
         this.lastAirAttackTime = 0;
