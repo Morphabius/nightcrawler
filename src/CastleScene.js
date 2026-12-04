@@ -137,7 +137,7 @@ export default class CastleScene extends BasePlayerScene {
             maxY: START_CELL.row * ROOM_HEIGHT
         };
 
-        // Toggle Full Map with M key or Gamepad Y/Select
+        // Toggle Full Map with M key or Gamepad Select (SNES)
         this.onToggleMap = () => {
             this.showFullMap = !this.showFullMap;
             this.drawFullMapOverlay();

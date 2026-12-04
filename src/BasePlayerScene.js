@@ -86,7 +86,7 @@ export default class BasePlayerScene extends Phaser.Scene {
         loadSet('damage', 'damage', 3, 'damage');
         loadImg('subir2', 'assets/subir/subir2.png');
         loadImg('subir3', 'assets/subir/subir3.png');
-        loadImg('runKick1', 'assets/RunKick/Run_Kick1.png');
+        loadImg('runKick1Raw', 'assets/RunKick/Run_Kick1.png');
         loadImg('runKick2', 'assets/RunKick/Run_Kick2.png');
         loadImg('runKick3', 'assets/RunKick/Run_Kick3.png');
         loadImg('runKick4', 'assets/RunKick/Run_Kick4.png');
@@ -132,7 +132,8 @@ export default class BasePlayerScene extends Phaser.Scene {
         this.createSafeAnim('crawling', 'crawling', 6, 12);
         this.createSafeAnim('damage', 'damage', 3, 10, 0);
 
-        // Pre-rotate Run_Kick6.png by -45° onto a tightly cropped transparent canvas
+        // Pre-rotate Run_Kick1.png (+45°) and Run_Kick6.png (-45°) onto tightly cropped transparent canvases
+        this.createRotatedTexture('runKick1Raw', 'runKick1', 45);
         this.createRotatedTexture('runKick6Raw', 'runKick6', -45);
         if (!this.anims.exists('runKick')) {
             this.anims.create({
@@ -215,13 +216,13 @@ export default class BasePlayerScene extends Phaser.Scene {
 
         // === INPUT ===
         this.cursors = this.input.keyboard.createCursorKeys();
+        this.keyA = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.A);
         this.keyS = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.S);
         this.keyD = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.D);
-        this.keySpace = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.SPACE);
 
         this.keyD.on('down', () => this.handleJump());
         this.keyS.on('down', () => this.handleAttack());
-        this.keySpace.on('down', () => this.handleTeleport());
+        this.keyA.on('down', () => this.handleTeleport());
     }
 
     isOnGround() {
@@ -274,12 +275,13 @@ export default class BasePlayerScene extends Phaser.Scene {
             return;
         }
 
+        // SNES standard gamepad layout (W3C standard mapping: 0=B, 1=A, 2=Y, 8=Select)
         const isPressed = (idx) => !!(pad.buttons[idx] && pad.buttons[idx].pressed);
         const cur = {
-            jump: isPressed(0),                  // A (Xbox) / X (PS)
-            attack: isPressed(2),                // X (Xbox) / Quadrado (PS)
-            bamf: isPressed(1) || isPressed(5),  // B / Bola ou RB / R1
-            map: isPressed(3) || isPressed(8)    // Y / Triângulo ou Select / Share
+            jump: isPressed(0),    // Botão B (SNES)
+            attack: isPressed(2),  // Botão Y (SNES)
+            bamf: isPressed(1),    // Botão A (SNES)
+            map: isPressed(8)      // Select (SNES)
         };
 
         const prev = this.padPrev || { jump: false, attack: false, bamf: false, map: false };
@@ -795,7 +797,13 @@ export default class BasePlayerScene extends Phaser.Scene {
                 return;
             }
 
-            this.setFlip(isLeft);
+            if (isLeft) {
+                this.intendedFlipX = true;
+                this.setFlip(true);
+            } else if (isRight) {
+                this.intendedFlipX = false;
+                this.setFlip(false);
+            }
             this.playAttack('flykick');
         } else {
             if (this.isRunning && !isUp && !isDown) {
