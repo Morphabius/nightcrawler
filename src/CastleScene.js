@@ -425,7 +425,7 @@ export default class CastleScene extends BaseCombatScene {
                             floor: !openings.openS
                         }
                     },
-                    { surface: 'ceiling', crawlDir: -1, roomEnemyId: id }
+                    { surface: 'ceiling', crawlDir: 1, roomEnemyId: id }
                 );
                 roomItems.enemies.push(enemy);
             }

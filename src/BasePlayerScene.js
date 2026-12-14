@@ -83,8 +83,10 @@ export default class BasePlayerScene extends Phaser.Scene {
         loadSet('climbDown', 'ClimbDown', 6, 'ClimbDown');
         loadSet('roofwalk', 'RoofWalk', 6, 'RoofWalk');
         loadSet('roofstay', 'RoofStay', 6, 'RoofStay');
-        loadImg('roofAttackSidesRaw', 'assets/RoofAttacks/RoofAttackSides.png');
-        loadImg('roofAttackDown', 'assets/RoofAttacks/RoofAttackDown.png');
+        loadImg('roofAttackSides1Raw', 'assets/RoofAttacks/RoofAttackSides1.png');
+        loadImg('roofAttackSides2Raw', 'assets/RoofAttacks/RoofAttackSides2.png');
+        loadImg('roofAttackDown1', 'assets/RoofAttacks/RoofAttackDown1.png');
+        loadImg('roofAttackDown2', 'assets/RoofAttacks/RoofAttackDown2.png');
         loadSet('crawling', 'crawling', 6, 'climbing');
         loadSet('damage', 'damage', 1, 'damage');
         loadImg('dead1', 'assets/Dead/dead1.png');
@@ -143,25 +145,12 @@ export default class BasePlayerScene extends Phaser.Scene {
         // Pre-rotate Run_Kick1.png (+45°) and Run_Kick6.png (-45°) onto tightly cropped transparent canvases
         this.createRotatedTexture('runKick1Raw', 'runKick1', 45);
         this.createRotatedTexture('runKick6Raw', 'runKick6', -45);
-        // Pre-flip RoofAttackSides vertically so hands grip the ceiling at y=0
-        this.createFlippedYTexture('roofAttackSidesRaw', 'roofAttackSides');
+        // Pre-flip RoofAttackSides frames vertically so hands grip the ceiling at y=0
+        this.createFlippedYTexture('roofAttackSides1Raw', 'roofAttackSides1');
+        this.createFlippedYTexture('roofAttackSides2Raw', 'roofAttackSides2');
 
-        if (!this.anims.exists('roofAttackSides')) {
-            this.anims.create({
-                key: 'roofAttackSides',
-                frames: [{ key: 'roofAttackSides' }],
-                frameRate: 4.5,
-                repeat: 0
-            });
-        }
-        if (!this.anims.exists('roofAttackDown')) {
-            this.anims.create({
-                key: 'roofAttackDown',
-                frames: [{ key: 'roofAttackDown' }],
-                frameRate: 4.5,
-                repeat: 0
-            });
-        }
+        this.createSafeAnim('roofAttackSides', 'roofAttackSides', 2, 10, 0);
+        this.createSafeAnim('roofAttackDown', 'roofAttackDown', 2, 10, 0);
         if (!this.anims.exists('runKick')) {
             this.anims.create({
                 key: 'runKick',
