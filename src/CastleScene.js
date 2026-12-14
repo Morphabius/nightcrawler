@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import BasePlayerScene from './BasePlayerScene.js';
+import BaseCombatScene from './BaseCombatScene.js';
 import {
     CASTLE_COLS,
     CASTLE_ROWS,
@@ -13,13 +13,14 @@ const WALL_THICKNESS = 32;
 const HATCH_OPENING = 256;
 const ACTIVE_RADIUS = 2; // 5x5 cells streamed around player
 
-export default class CastleScene extends BasePlayerScene {
+export default class CastleScene extends BaseCombatScene {
     constructor() {
         super('CastleScene');
     }
 
     preload() {
         this.preloadPlayerAssets();
+        this.preloadEnemyAssets();
         if (!this.textures.exists('stoneTileset')) {
             this.load.image('stoneTileset', 'assets/PixelPlatformerSet1v.1.1/main_lev_build.png');
         }
@@ -107,6 +108,7 @@ export default class CastleScene extends BasePlayerScene {
 
         this.extractStoneTextures();
         this.createPlayerAnimations();
+        this.initCombatSystem();
 
         const worldW = CASTLE_COLS * ROOM_WIDTH;
         const worldH = CASTLE_ROWS * ROOM_HEIGHT;
@@ -116,6 +118,7 @@ export default class CastleScene extends BasePlayerScene {
         this.platforms = this.physics.add.staticGroup();
         this.loadedRooms = new Map();
         this.visitedCells = new Set();
+        this.defeatedRoomEnemies = new Set();
         this.roomNumbers = this.buildRoomNumbers();
         this.totalCells = CASTLE_CELLS.reduce((acc, v) => acc + (v ? 1 : 0), 0);
         this.currentCell = { col: -1, row: -1 };
@@ -128,6 +131,7 @@ export default class CastleScene extends BasePlayerScene {
 
         this.streamRoomsAround(START_CELL.col, START_CELL.row);
         this.setupPlayer(spawnX, spawnY, this.platforms);
+        this.setupPlayerHpHud(this.scale.width / 2 - 80, 62, this.scale.width / 2, 46, 0.5);
 
         // Smooth SotN-style room-clamped camera (keeps floors at bottom & avoids black void)
         this.roomCamBounds = {
@@ -221,7 +225,7 @@ export default class CastleScene extends BasePlayerScene {
         const x0 = col * ROOM_WIDTH;
         const y0 = row * ROOM_HEIGHT;
         const t = WALL_THICKNESS;
-        const roomItems = { visuals: [], colliders: [] };
+        const roomItems = { visuals: [], colliders: [], enemies: [] };
 
         // Brighter misty castle dusk background (01 background + 03 background B skyline)
         const skyBg = this.add.tileSprite(
@@ -393,13 +397,97 @@ export default class CastleScene extends BasePlayerScene {
             contourGfx.lineBetween(x0 + ROOM_WIDTH - t, y0 + ROOM_HEIGHT - t, x0 + ROOM_WIDTH - t, y0 + ROOM_HEIGHT);
         }
 
+        // Spawn designated castle room enemies when the room loads
+        const roomNum = this.getRoomNumber(col, row);
+        this.spawnRoomEnemies(roomItems, roomNum, x0, y0, { openN, openE, openS, openW });
+
         this.loadedRooms.set(key, roomItems);
+    }
+
+    spawnRoomEnemies(roomItems, roomNum, x0, y0, openings) {
+        const t = WALL_THICKNESS;
+
+        if (roomNum === 3) {
+            const id = 'castle_room3_arachne';
+            if (!this.defeatedRoomEnemies.has(id)) {
+                const enemy = this.spawnArachne(
+                    x0 + ROOM_WIDTH * 0.48,
+                    y0 + t,
+                    {
+                        minX: x0 + t,
+                        maxX: x0 + ROOM_WIDTH - 48,
+                        minY: y0 + t,
+                        maxY: y0 + ROOM_HEIGHT - t,
+                        walls: {
+                            ceiling: !openings.openN,
+                            leftWall: !openings.openW,
+                            rightWall: !openings.openE,
+                            floor: !openings.openS
+                        }
+                    },
+                    { surface: 'ceiling', crawlDir: -1, roomEnemyId: id }
+                );
+                roomItems.enemies.push(enemy);
+            }
+        } else if (roomNum === 4) {
+            const id = 'castle_room4_mummy';
+            if (!this.defeatedRoomEnemies.has(id)) {
+                const enemy = this.spawnMummy(
+                    x0 + ROOM_WIDTH * 0.5,
+                    y0 + ROOM_HEIGHT - t,
+                    x0 + 100,
+                    x0 + ROOM_WIDTH - 100,
+                    { roomEnemyId: id }
+                );
+                roomItems.enemies.push(enemy);
+            }
+        } else if (roomNum === 6) {
+            const id = 'castle_room6_peepingEye';
+            if (!this.defeatedRoomEnemies.has(id)) {
+                const enemy = this.spawnPeepingEye(
+                    x0 + ROOM_WIDTH * 0.5,
+                    y0 + ROOM_HEIGHT * 0.36,
+                    x0 + 160,
+                    x0 + ROOM_WIDTH - 160,
+                    {
+                        roomEnemyId: id,
+                        bounds: {
+                            minX: x0 + 70,
+                            maxX: x0 + ROOM_WIDTH - 70,
+                            minY: y0 + 80,
+                            maxY: y0 + ROOM_HEIGHT - 120
+                        }
+                    }
+                );
+                roomItems.enemies.push(enemy);
+            }
+        }
+    }
+
+    onEnemyDied(enemy) {
+        if (enemy && enemy.roomEnemyId) {
+            this.defeatedRoomEnemies.add(enemy.roomEnemyId);
+        }
+    }
+
+    getPlayerRespawnPoint() {
+        return {
+            x: START_CELL.col * ROOM_WIDTH + ROOM_WIDTH * 0.5,
+            y: START_CELL.row * ROOM_HEIGHT + ROOM_HEIGHT - WALL_THICKNESS - 90
+        };
+    }
+
+    onPlayerRespawned() {
+        this.updateRoomTracking(true);
     }
 
     unloadRoom(key) {
         const roomItems = this.loadedRooms.get(key);
         if (!roomItems) return;
 
+        if (roomItems.enemies) {
+            for (const e of roomItems.enemies) this.destroyEnemyObject(e);
+        }
         for (const v of roomItems.visuals) v.destroy();
         for (const c of roomItems.colliders) this.platforms.remove(c, true, true);
         this.loadedRooms.delete(key);
@@ -708,6 +796,7 @@ export default class CastleScene extends BasePlayerScene {
     }
 
     update() {
+        this.updateCombatLoop();
         this.updatePlayer();
         this.updateRoomTracking(false);
         this.updateCastleCamera(false);
