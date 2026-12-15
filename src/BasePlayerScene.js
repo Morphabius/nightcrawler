@@ -33,6 +33,9 @@ export default class BasePlayerScene extends Phaser.Scene {
         this.isLedgeClimbing = false;
         this.playerInvulnUntil = 0;
         this.bounceUntil = 0;
+        this.roofSnapUntil = 0;
+        this.tpMoveTimer = null;
+        this.tpFailsafeTimer = null;
         this.padPrev = { jump: false, attack: false, bamf: false, map: false };
     }
 
@@ -78,6 +81,7 @@ export default class BasePlayerScene extends Phaser.Scene {
         loadImg('kickDown', 'assets/DownKick/KickDown.png');
         loadImg('downKickBounce', 'assets/DownKick/DownKick_Bounce.png');
         loadSet('tp', 'teleport', 9, 'a');
+        loadSet('tpOut', 'teleport/bamfOUT', 9, 'a');
         loadSet('wallgrab', 'wallgreb', 2, 'WallGrab');
         loadSet('climbing', 'climbing', 6, 'climbing');
         loadSet('climbDown', 'ClimbDown', 6, 'ClimbDown');
@@ -133,6 +137,21 @@ export default class BasePlayerScene extends Phaser.Scene {
         this.createSafeAnim('wallPunch', 'wallPunch', 6, 15, 0);
         this.createSafeAnim('lowered', 'lowered', 6);
         this.createSafeAnim('tp', 'tp', 9, 24, 0);
+        this.createSafeAnim('tpOut', 'tpOut', 9, 28, 0);
+        if (!this.anims.exists('tpLeave')) {
+            this.anims.create({
+                key: 'tpLeave',
+                frames: [
+                    { key: 'tp5' },
+                    { key: 'tp6' },
+                    { key: 'tp7' },
+                    { key: 'tp8' },
+                    { key: 'tp9' }
+                ],
+                frameRate: 24,
+                repeat: 0
+            });
+        }
         this.createSafeAnim('wallgrab', 'wallgrab', 2, 8);
         this.createSafeAnim('climbing', 'climbing', 6, 12);
         this.createSafeAnim('climbDown', 'climbDown', 6, 12);
@@ -245,12 +264,16 @@ export default class BasePlayerScene extends Phaser.Scene {
         // === INPUT ===
         this.cursors = this.input.keyboard.createCursorKeys();
         this.keyA = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.A);
+        this.keyQ = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.Q);
         this.keyS = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.S);
+        this.keyX = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.X);
         this.keyD = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.D);
 
         this.keyD.on('down', () => this.handleJump());
         this.keyS.on('down', () => this.handleAttack());
+        this.keyX.on('down', () => this.handleAttack());
         this.keyA.on('down', () => this.handleTeleport());
+        this.keyQ.on('down', () => this.handleTeleport());
     }
 
     isOnGround() {
@@ -335,14 +358,22 @@ export default class BasePlayerScene extends Phaser.Scene {
         return null;
     }
 
+    findCeilingSolidAbove(maxGap = 6) {
+        const pBody = this.playerBody && this.playerBody.body;
+        if (!pBody) return null;
+        const probeY = pBody.top - maxGap;
+        const centerSolid = this.findSolidAt(pBody.center.x, probeY);
+        if (centerSolid) return centerSolid;
+        const leftSolid = this.findSolidAt(pBody.left + 8, probeY);
+        const rightSolid = this.findSolidAt(pBody.right - 8, probeY);
+        return (leftSolid && rightSolid) ? leftSolid : null;
+    }
+
     hasRealCeiling() {
         const pBody = this.playerBody && this.playerBody.body;
-        if (!pBody || !pBody.blocked.up) return false;
-        return (
-            this.findSolidAt(pBody.center.x, pBody.top - 6) !== null ||
-            (this.findSolidAt(pBody.left + 8, pBody.top - 6) !== null &&
-                this.findSolidAt(pBody.right - 8, pBody.top - 6) !== null)
-        );
+        if (!pBody) return false;
+        if (!pBody.blocked.up && this.time.now >= this.roofSnapUntil) return false;
+        return this.findCeilingSolidAbove(6) !== null;
     }
 
     startLedgeClimb(wallSide, wallSolid) {
@@ -580,9 +611,15 @@ export default class BasePlayerScene extends Phaser.Scene {
             : null;
         const isRoofAttacking = this.isAttacking &&
             (activeAnimKey === 'roofAttackSides' || activeAnimKey === 'roofAttackDown');
+        const isJumpFlipAnim = this.isAttacking &&
+            (activeAnimKey === 'doubleJump' || activeAnimKey === 'jumpBack');
         const hasRealCeiling = this.hasRealCeiling();
 
-        if (hasRealCeiling && isU && ((!this.isAttacking && !this.isKickDown && this.diagKickDir === 0) || isRoofAttacking)) {
+        if (hasRealCeiling && isU && ((!this.isAttacking && !this.isKickDown && this.diagKickDir === 0) || isRoofAttacking || isJumpFlipAnim)) {
+            if (isJumpFlipAnim) {
+                this.playerVisual.off('animationcomplete');
+                this.isAttacking = false;
+            }
             isRoofGrabbing = true;
             pBody.setAllowGravity(false);
             this.playerBody.setVelocityY(-50);
@@ -773,6 +810,13 @@ export default class BasePlayerScene extends Phaser.Scene {
         const isMovingBack = (facingLeft && dir.right) ||
             (!facingLeft && dir.left);
 
+        if (onGround && dir.up && !dir.left && !dir.right) {
+            this.playerBody.setVelocityY(-550);
+            this.playerBody.setVelocityX(0);
+            this.playAttack('jumpBack');
+            return;
+        }
+
         if ((onGround || onWall) && isMovingBack) {
             this.playerBody.setVelocityY(-550);
             this.playerBody.setVelocityX(facingLeft ? 400 : -400);
@@ -847,20 +891,16 @@ export default class BasePlayerScene extends Phaser.Scene {
         const onWall = (this.playerBody.body.blocked.left || this.playerBody.body.blocked.right) && !physicallyOnGround;
 
         if (!physicallyOnGround) {
-            if (this.hasRealCeiling() && isUp) {
+            if (this.hasRealCeiling() && isUp && !isDown) {
                 this.lastAirAttackTime = 0;
                 this.playerBody.setVelocityX(0);
-                if (isDown) {
-                    this.playAttack('roofAttackDown');
-                } else {
-                    if (isLeft) {
-                        this.intendedFlipX = true;
-                        this.setFlip(true);
-                    } else if (isRight) {
-                        this.intendedFlipX = false;
-                        this.setFlip(false);
-                    }
+                if (isLeft !== isRight) {
+                    const faceLeft = isLeft;
+                    this.intendedFlipX = faceLeft;
+                    this.setFlip(faceLeft);
                     this.playAttack('roofAttackSides');
+                } else {
+                    this.playAttack('roofAttackDown');
                 }
                 return;
             }
@@ -959,35 +999,81 @@ export default class BasePlayerScene extends Phaser.Scene {
         this.tpInputX = dir.left ? -1 : (dir.right ? 1 : 0);
         this.tpInputY = dir.up ? -1 : (dir.down ? 1 : 0);
 
-        this.playAnim('tp', false);
+        const startX = this.playerBody.x;
+        const startY = this.playerBody.y;
+        const pBody = this.playerBody.body;
+        const startCenterX = pBody.center.x;
+        const startBottomY = startY + (pBody.offset.y - this.playerBody.displayOriginY) + pBody.height;
+        const flipLeft = this.playerVisual.flipX;
 
-        this.time.delayedCall(150, () => {
-            if (!this.playerBody || !this.playerBody.body) return;
-            let dx = this.tpInputX * this.teleportDist;
-            let dy = this.tpInputY * this.teleportDist;
-            if (dx === 0 && dy === 0) {
-                dx = this.playerVisual.flipX ? -this.teleportDist : this.teleportDist;
-            }
-            const target = this.resolveTeleportTarget(this.playerBody.x, this.playerBody.y, dx, dy);
-            this.playerBody.x = target.x;
-            this.playerBody.y = target.y;
-            this.playerBody.body.updateFromGameObject();
-        });
+        this.playerVisual.setOrigin(0.5, 1);
+        this.playerVisual.x = startCenterX;
+        this.playerVisual.y = startBottomY;
+        this.playAnim('tp', false);
 
         const finishTeleport = () => {
             if (!this.isTeleporting) return;
+            if (this.tpMoveTimer) {
+                this.tpMoveTimer.remove(false);
+                this.tpMoveTimer = null;
+            }
             if (this.tpFailsafeTimer) {
                 this.tpFailsafeTimer.remove(false);
                 this.tpFailsafeTimer = null;
             }
             if (this.playerBody && this.playerBody.body) {
-                this.playerBody.body.setAllowGravity(true);
+                const body = this.playerBody.body;
+                const dirNow = this.getDirInput();
+                const ceilSolid = dirNow.up ? this.findCeilingSolidAbove(8) : null;
+                if (ceilSolid && body.top >= ceilSolid.bottom - 2 && body.top <= ceilSolid.bottom + 8) {
+                    const topOffset = body.offset.y - this.playerBody.displayOriginY;
+                    this.playerBody.y = ceilSolid.bottom - topOffset;
+                    body.updateFromGameObject();
+                    body.blocked.up = true;
+                    body.setAllowGravity(false);
+                    this.playerBody.setVelocityY(-50);
+                    this.roofSnapUntil = this.time.now + 120;
+                } else {
+                    body.setAllowGravity(true);
+                }
             }
             this.isTeleporting = false;
         };
 
-        this.playerVisual.once('animationcomplete', finishTeleport);
+        if (this.tpMoveTimer) this.tpMoveTimer.remove(false);
+        this.tpMoveTimer = this.time.delayedCall(150, () => {
+            this.tpMoveTimer = null;
+            if (!this.isTeleporting || !this.playerBody || !this.playerBody.body) return;
+
+            // Leave dissipating smoke puff at departure point
+            const leaveSmoke = this.add.sprite(startCenterX, startBottomY, 'tp5')
+                .setScale(this.playerVisual.scaleX || 1.2)
+                .setOrigin(0.5, 1)
+                .setFlipX(flipLeft)
+                .setDepth(this.playerVisual.depth);
+            leaveSmoke.play('tpLeave');
+            leaveSmoke.once('animationcomplete', () => leaveSmoke.destroy());
+
+            let dx = this.tpInputX * this.teleportDist;
+            let dy = this.tpInputY * this.teleportDist;
+            if (dx === 0 && dy === 0) {
+                dx = flipLeft ? -this.teleportDist : this.teleportDist;
+            }
+            const target = this.resolveTeleportTarget(startX, startY, dx, dy);
+            this.playerBody.x = target.x;
+            this.playerBody.y = target.y;
+            this.playerBody.body.updateFromGameObject();
+
+            // Play bamfOUT materialization animation centered at the arrival destination
+            this.playerVisual.setOrigin(0.5, 0.5);
+            this.playerVisual.x = pBody.center.x;
+            this.playerVisual.y = pBody.center.y;
+            this.playerVisual.off('animationcomplete');
+            this.playAnim('tpOut', false);
+            this.playerVisual.once('animationcomplete', finishTeleport);
+        });
+
         if (this.tpFailsafeTimer) this.tpFailsafeTimer.remove(false);
-        this.tpFailsafeTimer = this.time.delayedCall(450, finishTeleport);
+        this.tpFailsafeTimer = this.time.delayedCall(650, finishTeleport);
     }
 }

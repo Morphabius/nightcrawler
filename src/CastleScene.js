@@ -747,13 +747,17 @@ export default class CastleScene extends BaseCombatScene {
         const isValidPos = (tx, ty) => {
             const left = tx + offX;
             const top = ty + offY;
-            const cx = left + bw / 2;
-            const cy = top + bh / 2;
-            const col = Math.floor(cx / ROOM_WIDTH);
-            const row = Math.floor(cy / ROOM_HEIGHT);
-            if (!this.getCellMask(col, row)) return false;
+            const minC = Math.floor((left + 2) / ROOM_WIDTH);
+            const maxC = Math.floor((left + bw - 2) / ROOM_WIDTH);
+            const minR = Math.floor((top + 2) / ROOM_HEIGHT);
+            const maxR = Math.floor((top + bh - 2) / ROOM_HEIGHT);
+            for (let r = minR; r <= maxR; r++) {
+                for (let c = minC; c <= maxC; c++) {
+                    if (!this.getCellMask(c, r)) return false;
+                }
+            }
 
-            const testRect = new Phaser.Geom.Rectangle(left + 2, top + 2, bw - 4, bh - 4);
+            const testRect = new Phaser.Geom.Rectangle(left + 1, top + 1, bw - 2, bh - 2);
             const children = this.platforms.getChildren();
             for (let i = 0; i < children.length; i++) {
                 const cBody = children[i].body;
@@ -768,28 +772,34 @@ export default class CastleScene extends BaseCombatScene {
 
         let bestX = fromX;
         let bestY = fromY;
-        const steps = 12;
-        for (let i = 1; i <= steps; i++) {
-            const t = i / steps;
-            const tx = fromX + dx * t;
-            const ty = fromY + dy * t;
-            if (isValidPos(tx, ty)) {
-                bestX = tx;
-                bestY = ty;
-            } else if (dx !== 0 && dy !== 0) {
-                // Allow sliding along the unblocked axis if one axis hits a wall/ceiling
+        const steps = 40;
+        const stepX = dx / steps;
+        const stepY = dy / steps;
+        let hitX = stepX === 0;
+        let hitY = stepY === 0;
+
+        for (let i = 0; i < steps; i++) {
+            const nx = hitX ? bestX : bestX + stepX;
+            const ny = hitY ? bestY : bestY + stepY;
+
+            if (isValidPos(nx, ny)) {
+                bestX = nx;
+                bestY = ny;
+            } else {
                 let moved = false;
-                if (isValidPos(tx, bestY)) {
-                    bestX = tx;
+                if (!hitX && isValidPos(nx, bestY)) {
+                    bestX = nx;
                     moved = true;
+                } else {
+                    hitX = true;
                 }
-                if (isValidPos(bestX, ty)) {
-                    bestY = ty;
+                if (!hitY && isValidPos(bestX, ny)) {
+                    bestY = ny;
                     moved = true;
+                } else {
+                    hitY = true;
                 }
                 if (!moved) break;
-            } else {
-                break;
             }
         }
         return { x: bestX, y: bestY };
